@@ -415,6 +415,32 @@ export async function extraerLlave(page, { timeout = 60000 } = {}) {
 }
 
 /**
+ * Lanza el navegador reintentando.
+ * Chrome puede arrancar sus procesos pero morir antes de abrir el puerto de
+ * DevTools (tipico tras una actualizacion o con procesos huerfanos bloqueando
+ * el perfil), y Puppeteer solo reporta "Failed to launch the browser process".
+ */
+export async function lanzarNavegador({ headless = false, intentos = 3, log = () => { } } = {}) {
+    let ultimoError = null;
+    for (let i = 1; i <= intentos; i++) {
+        try {
+            return await puppeteer.launch({
+                executablePath: process.env.ESET_CHROME_PATH || CHROME_SISTEMA,
+                headless,
+                defaultViewport: null,
+                args: ['--disable-notifications', '--window-size=1600,1000', '--lang=es-ES'],
+                slowMo: 25,
+            });
+        } catch (e) {
+            ultimoError = e;
+            log(`      el navegador no arranco (intento ${i}/${intentos}): ${e.message.split('\n')[0]}`);
+            if (i < intentos) await sleep(3000);
+        }
+    }
+    throw new Error(`No se pudo lanzar el navegador: ${ultimoError?.message?.split('\n')[0] || 'error desconocido'}`);
+}
+
+/**
  * Proceso completo. Devuelve { email, licencia, pasos }.
  */
 export async function obtenerLicenciaESET({
@@ -437,13 +463,7 @@ export async function obtenerLicenciaESET({
     const say = (msg) => log(`[${stamp()}] ${msg}`);
 
     const correr = async () => {
-        browser = await puppeteer.launch({
-            executablePath: process.env.ESET_CHROME_PATH || CHROME_SISTEMA,
-            headless,
-            defaultViewport: null,
-            args: ['--disable-notifications', '--window-size=1600,1000', '--lang=es-ES'],
-            slowMo: 25,
-        });
+        browser = await lanzarNavegador({ headless, log: say });
 
         let mailbox = null;
         let eset = null;
